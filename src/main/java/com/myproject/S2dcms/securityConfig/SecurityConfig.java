@@ -81,7 +81,10 @@ public class SecurityConfig {
                                 "/api/auth/**"
                         ).permitAll()
                         .requestMatchers("/api/department/all").permitAll()
-                        .requestMatchers("/uploads/**").permitAll()
+                        /* Profile pictures are meant to be public; complaint attachments are not.
+                         * Ownership is checked in UploadedFileController after authentication. */
+                        .requestMatchers("/uploads/profile/**").permitAll()
+                        .requestMatchers("/uploads/attachments/**").authenticated()
                         .requestMatchers("/api/contact/**").permitAll()
                         /* Role-based endpoints */
                         .requestMatchers("/api/ai/summarize").hasRole("DEPARTMENT")

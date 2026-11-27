@@ -30,6 +30,14 @@ public interface MessageRepo extends JpaRepository<Message, Long> {
     @EntityGraph(attributePaths = {"student", "department"})
     Page<Message> findByStudent(Student student, Pageable pageable);
 
+    /*
+     * Attachment downloads are authorised against the complaint that owns the file. Fetching
+     * both relations here keeps the check outside any lazy-loading transaction.
+     */
+    @EntityGraph(attributePaths = {"student", "department"})
+    Optional<Message> findFirstByAttachmentPathOrReplyAttachmentPath(
+            String attachmentPath, String replyAttachmentPath);
+
     // Fetch messages by student and status, paginated
     @EntityGraph(attributePaths = {"student", "department"})
     Page<Message> findByStudentAndStatus(Student student, Status status, Pageable pageable);

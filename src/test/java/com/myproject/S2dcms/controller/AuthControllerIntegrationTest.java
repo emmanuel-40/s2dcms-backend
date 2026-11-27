@@ -386,15 +386,21 @@ class AuthControllerIntegrationTest {
     }
 
     // ==================================================================
-    // Attachment downloads stay public so AttachmentModal can render them
+    // Attachment downloads are private; profile images stay public
     // ==================================================================
 
     @Test
-    void uploadedAttachmentsAreNotBehindTheAuthenticationWall() throws Exception {
-        // AttachmentModal resolves /uploads/** directly through the assetUrl() helper
-        mockMvc.perform(get("/uploads/missing-evidence.png"))
+    void attachmentDownloadsRequireAnAccessToken() throws Exception {
+        mockMvc.perform(get("/uploads/attachments/missing-evidence.png"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Unauthorized"));
+    }
+
+    @Test
+    void profileImagesRemainPublic() throws Exception {
+        mockMvc.perform(get("/uploads/profile/missing-profile.png"))
                 .andExpect(result -> assertNotEquals(HttpServletResponse.SC_UNAUTHORIZED,
-                        result.getResponse().getStatus(), "uploads must not require an access cookie"));
+                        result.getResponse().getStatus(), "profile images must not require an access cookie"));
     }
 
     // ==================================================================
