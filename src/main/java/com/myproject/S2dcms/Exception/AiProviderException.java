@@ -1,5 +1,6 @@
 package com.myproject.S2dcms.Exception;
 
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -29,6 +30,7 @@ import java.net.SocketTimeoutException;
  *   <li>provider {@code 408} and any {@code 5xx} to {@code 503} with {@code Retry-After}</li>
  *   <li>provider {@code 400}, {@code 404}, {@code 413}, {@code 422} to {@code 502}: our payload was rejected</li>
  *   <li>connect failures and socket timeouts to {@code 503} with {@code Retry-After}</li>
+ *   <li>an open circuit breaker (fail-fast) to {@code 503} with {@code Retry-After}</li>
  *   <li>a usable {@code choices[0].message.content} missing from a 2xx body to {@code 502}</li>
  *   <li>anything unrecognised to {@code 500}</li>
  * </ul>
@@ -68,6 +70,10 @@ public class AiProviderException extends RuntimeException {
     public static AiProviderException from(Throwable cause) {
         if (cause instanceof AiProviderException alreadyClassified) {
             return alreadyClassified;
+        }
+        if (cause instanceof CallNotPermittedException) {
+            logger.warn("AI provider circuit breaker is open - failing fast");
+            return new AiProviderException(UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE, FALLBACK_RETRY_AFTER_SECONDS, cause);
         }
         if (cause instanceof RestClientResponseException upstream) {
             return fromUpstreamResponse(upstream);

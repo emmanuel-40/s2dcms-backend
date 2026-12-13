@@ -8,6 +8,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -95,6 +97,19 @@ class AiProviderExceptionTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
         assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isNull();
         assertThat(response.getBody()).doesNotContainIgnoringCase("groq", "choices", "openai");
+    }
+
+    @Test
+    @DisplayName("an open circuit breaker fails fast as 503 with a Retry-After, leaking no provider detail")
+    void openCircuitBreakerIsServiceUnavailable() {
+        CallNotPermittedException open = CallNotPermittedException.createCallNotPermittedException(
+                CircuitBreaker.ofDefaults("groq"));
+
+        AiProviderException mapped = AiProviderException.from(open);
+
+        assertThat(mapped.getStatus()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(mapped.toResponseEntity().getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("30");
+        assertThat(mapped.toResponseEntity().getBody()).doesNotContainIgnoringCase("groq", "circuit");
     }
 
     @Test
