@@ -7,12 +7,11 @@ import org.springframework.stereotype.Service;
 
 /**
  * Builds the prompts for the three AI complaint features and delegates the actual provider call to
- * {@link GroqChatClient}.
+ * GroqChatClient.
  *
- * <p>The provider call is deliberately kept in a separate bean so Resilience4j's
- * {@link io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker} on
- * {@link GroqChatClient#chat(String, String)} is applied by the Spring proxy. Annotating a private
- * method here (or calling it on {@code this}) would bypass the proxy.
+ * The provider call is deliberately kept in a separate bean so Resilience4j's CircuitBreaker
+ * annotation on GroqChatClient.chat(String, String) is applied by the Spring proxy. Annotating a
+ * private method here (or calling it on this) would bypass the proxy.
  */
 @Service
 public class AIComplaintService {

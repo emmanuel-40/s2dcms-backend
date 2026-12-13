@@ -24,11 +24,10 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * Resilient HTTP client for the Groq (OpenAI-compatible) chat-completions API.
  *
- * <p>This lives in its own bean on purpose. Resilience4j's {@link CircuitBreaker} is applied by a
- * Spring AOP proxy, so it only intercepts a call when the method is {@code public} <em>and</em> the
- * caller goes through the proxy (i.e. an injected reference to this bean). Putting the annotation on
- * a {@code private} helper that {@code AIComplaintService} calls on {@code this} would silently
- * bypass the circuit breaker.
+ * This lives in its own bean on purpose. Resilience4j's CircuitBreaker annotation is applied by a
+ * Spring AOP proxy, so it only intercepts a call when the method is public and the caller goes
+ * through the proxy (i.e. an injected reference to this bean). Putting the annotation on a private
+ * helper that AIComplaintService calls on this would silently bypass the circuit breaker.
  */
 @Service
 public class GroqChatClient {
@@ -69,12 +68,12 @@ public class GroqChatClient {
     }
 
     /**
-     * Sends one logical chat completion, retrying transient failures up to {@link #MAX_ATTEMPTS}.
+     * Sends one logical chat completion, retrying transient failures up to MAX_ATTEMPTS.
      *
-     * <p>The circuit breaker wraps the whole logical operation: a sustained Groq outage opens the
+     * The circuit breaker wraps the whole logical operation: a sustained Groq outage opens the
      * breaker instead of hammering the provider on every incoming request. When the breaker is open
-     * the proxy throws {@code CallNotPermittedException} before this method runs; callers translate
-     * that into the usual {@code 503 + Retry-After} contract via {@link AiProviderException}.
+     * the proxy throws CallNotPermittedException before this method runs; callers translate that
+     * into the usual 503 + Retry-After contract via AiProviderException.
      */
     @CircuitBreaker(name = "groq")
     public String chat(String systemPrompt, String userPrompt) {

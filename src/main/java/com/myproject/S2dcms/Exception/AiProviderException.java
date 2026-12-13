@@ -16,24 +16,22 @@ import java.net.SocketTimeoutException;
 /**
  * Raised whenever the Groq (OpenAI-compatible) provider cannot fulfil an AI request.
  *
- * <p>The exception carries the HTTP status the API should expose plus one message that is safe to
- * send to a browser. Everything the provider actually said — its identity, quota state, response
- * body and any authentication complaint — stays in the server log, because relaying it would leak
- * infrastructure detail (and, on a {@code 401}, the fact that our own key is the broken part) to
- * whoever happens to press the button.
+ * The exception carries the HTTP status the API should expose plus one message that is safe to
+ * send to a browser. Everything the provider actually said - its identity, quota state, response
+ * body and any authentication complaint - stays in the server log, because relaying it would leak
+ * infrastructure detail (and, on a 401, the fact that our own key is the broken part) to whoever
+ * happens to press the button.
  *
- * <p>Mapping applied by {@link #from(Throwable)}:
- * <ul>
- *   <li>provider {@code 429} to {@code 429} with {@code Retry-After} (upstream value, else 30s)</li>
- *   <li>provider {@code 401} / {@code 403} to {@code 503}: our key is at fault, so the client is
- *       told the dependency is down rather than being shown a credentials error</li>
- *   <li>provider {@code 408} and any {@code 5xx} to {@code 503} with {@code Retry-After}</li>
- *   <li>provider {@code 400}, {@code 404}, {@code 413}, {@code 422} to {@code 502}: our payload was rejected</li>
- *   <li>connect failures and socket timeouts to {@code 503} with {@code Retry-After}</li>
- *   <li>an open circuit breaker (fail-fast) to {@code 503} with {@code Retry-After}</li>
- *   <li>a usable {@code choices[0].message.content} missing from a 2xx body to {@code 502}</li>
- *   <li>anything unrecognised to {@code 500}</li>
- * </ul>
+ * Mapping applied by from(Throwable):
+ * - provider 429 to 429 with Retry-After (upstream value, else 30s)
+ * - provider 401 / 403 to 503: our key is at fault, so the client is told the dependency is down
+ *   rather than being shown a credentials error
+ * - provider 408 and any 5xx to 503 with Retry-After
+ * - provider 400, 404, 413, 422 to 502: our payload was rejected
+ * - connect failures and socket timeouts to 503 with Retry-After
+ * - an open circuit breaker (fail-fast) to 503 with Retry-After
+ * - a usable choices[0].message.content missing from a 2xx body to 502
+ * - anything unrecognised to 500
  */
 public class AiProviderException extends RuntimeException {
 
@@ -64,8 +62,8 @@ public class AiProviderException extends RuntimeException {
 
     /**
      * Translates any throwable raised around a provider call into a mapped, client-safe error.
-     * An {@code AiProviderException} that was already classified is passed through untouched so the
-     * most specific mapping survives the call stack.
+     * An AiProviderException that was already classified is passed through untouched so the most
+     * specific mapping survives the call stack.
      */
     public static AiProviderException from(Throwable cause) {
         if (cause instanceof AiProviderException alreadyClassified) {
@@ -131,7 +129,7 @@ public class AiProviderException extends RuntimeException {
         return status;
     }
 
-    /** Seconds to wait before retrying, or {@code null} when no {@code Retry-After} applies. */
+    /** Seconds to wait before retrying, or null when no Retry-After applies. */
     public Long getRetryAfterSeconds() {
         return retryAfterSeconds;
     }

@@ -15,11 +15,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Guards the wiring that makes the AI failure handling real.
  *
- * <p>Resilience4j applies {@code @CircuitBreaker} through a Spring AOP proxy, so the annotation only
- * fires when {@link GroqChatClient} is proxied and {@link GroqChatClient#chat(String, String)} is
- * called through that proxy. This test opens the {@code groq} breaker and asserts the call is
- * short-circuited before any HTTP attempt — if someone moves the annotation back onto a private
- * helper (or collapses the bean back into {@code AIComplaintService}), this fails loudly.
+ * Resilience4j applies @CircuitBreaker through a Spring AOP proxy, so the annotation only fires
+ * when GroqChatClient is proxied and GroqChatClient.chat(String, String) is called through that
+ * proxy. This test opens the groq breaker and asserts the call is short-circuited before any HTTP
+ * attempt - if someone moves the annotation back onto a private helper (or collapses the bean back
+ * into AIComplaintService), this fails loudly.
  */
 @SpringBootTest
 class GroqChatClientCircuitBreakerTest {
