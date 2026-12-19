@@ -17,15 +17,11 @@ ENV TZ=UTC
 #
 # Container sizing. Render's free tier provides 512MB RAM and a 0.1 shared CPU.
 #
-# The JVM's default container heuristic caps the heap at 25% of RAM, i.e. 128MB. Hibernate's
-# entity cache plus Tomcat's buffers exhaust that quickly, so the JVM then spends much of its time
-# in GC rather than serving requests - which shows up as identical requests varying three-fold in
-# latency. Raising the heap to 75% of RAM (384MB) leaves headroom for metaspace and direct buffers
-# while giving the application a heap that is not thrashing.
+# Heap is capped below 75% to leave room for non-heap (metaspace, code cache, direct buffers,
+# thread stacks). The previous 75% heap left only ~128MB for non-heap and could OOM-kill the
+# container under load. Metaspace is capped generously (Spring/Hibernate load many classes).
 #
-# UseSerialGC suits a single small CPU: it uses markedly less CPU per collection than the
-# parallel collector, which is the scarce resource here rather than pause duration.
-#
-# Unverified locally (it only takes effect in a container build) - confirm in the Render logs that
-# startup and p95 latency improve after the next deploy.
-ENTRYPOINT ["java", "-Duser.timezone=UTC", "-XX:MaxRAMPercentage=75.0", "-XX:+UseSerialGC", "-jar", "app.jar"]
+# UseSerialGC suits a single small CPU. Small thread stacks + bounded pools (see
+# application-prod.properties) reduce native-memory overhead. ExitOnOutOfMemoryError makes a true
+# heap OOM fail fast so Render restarts cleanly.
+ENTRYPOINT ["java", "-Duser.timezone=UTC", "-XX:MaxRAMPercentage=45", "-XX:InitialRAMPercentage=20", "-XX:MaxMetaspaceSize=160m", "-XX:ReservedCodeCacheSize=48m", "-Xss256k", "-XX:+UseSerialGC", "-XX:+ExitOnOutOfMemoryError", "-XX:+HeapDumpOnOutOfMemoryError", "-XX:HeapDumpPath=/tmp", "-jar", "app.jar"]
