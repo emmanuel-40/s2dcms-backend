@@ -2,12 +2,16 @@ package com.myproject.S2dcms.controller;
 
 import com.myproject.S2dcms.Exception.AiProviderException;
 import com.myproject.S2dcms.Service.AIComplaintService;
+import com.myproject.S2dcms.Service.QuotaService;
 import com.myproject.S2dcms.dto.ai.SummarizeRequest;
 import com.myproject.S2dcms.dto.ai.SuggestReplyRequest;
 import com.myproject.S2dcms.dto.ai.WriteComplaintRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,9 +21,17 @@ public class AIController {
 
     private static final Logger logger = LoggerFactory.getLogger(AIController.class);
     private final AIComplaintService aiComplaintService;
+    private final QuotaService quotaService;
 
-    public AIController(AIComplaintService aiComplaintService) {
+    @Value("${ai-write-complaint.daily-per-user:4}")
+    private int aiWriteComplaintDailyPerUser;
+
+    @Value("${ai-write-complaint.daily-global:40}")
+    private int aiWriteComplaintDailyGlobal;
+
+    public AIController(AIComplaintService aiComplaintService, QuotaService quotaService) {
         this.aiComplaintService = aiComplaintService;
+        this.quotaService = quotaService;
     }
 
     /**
@@ -49,6 +61,11 @@ public class AIController {
      */
     @PostMapping("/write-complaint")
     public ResponseEntity<String> writeComplaint(@RequestBody WriteComplaintRequest request) {
+        // Daily per-user/global quota for AI complaint writes (4 per student / day, 40 global).
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        String owner = (auth != null && auth.isAuthenticated()) ? auth.getName() : null;
+        quotaService.checkDailyQuota("ai-write-complaint", owner, aiWriteComplaintDailyPerUser, aiWriteComplaintDailyGlobal);
+
         logger.info("Received write-complaint request with situation: {}", request.getSituation());
         String complaint = aiComplaintService.writeComplaint(request.getSituation());
         logger.info("Write-complaint request completed successfully");

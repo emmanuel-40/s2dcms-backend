@@ -23,6 +23,7 @@ import com.myproject.S2dcms.repository.DepartmentRepo;
 import com.myproject.S2dcms.repository.MessageRepo;
 import com.myproject.S2dcms.repository.RefreshTokenRepository;
 import com.myproject.S2dcms.securityConfig.JwtUtil;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
@@ -68,7 +69,15 @@ public class DepartmentService {
 
     private final EmailProducerService emailProducerService;
 
-    public DepartmentService(DepartmentRepo departmentRepository, MessageRepo complaintRepository, RefreshTokenRepository refreshTokenRepository, PasswordEncoder passwordEncoder, JwtUtil jwtUtil, UserActionService userActionService, RefreshTokenService tokenService, FileStorageService fileStorageService, MailService mailService, EmailProducerService emailProducerService) {
+    private final QuotaService quotaService;
+
+    @Value("${complaint-reply.daily-per-user:20}")
+    private int complaintReplyDailyPerUser;
+
+    @Value("${complaint-reply.daily-global:100}")
+    private int complaintReplyDailyGlobal;
+
+    public DepartmentService(DepartmentRepo departmentRepository, MessageRepo complaintRepository, RefreshTokenRepository refreshTokenRepository, PasswordEncoder passwordEncoder, JwtUtil jwtUtil, UserActionService userActionService, RefreshTokenService tokenService, FileStorageService fileStorageService, MailService mailService, EmailProducerService emailProducerService, QuotaService quotaService) {
         this.departmentRepository = departmentRepository;
         this.complaintRepository = complaintRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -79,6 +88,7 @@ public class DepartmentService {
         this.fileStorageService = fileStorageService;
         this.mailService = mailService;
         this.emailProducerService = emailProducerService;
+        this.quotaService = quotaService;
     }
 
 
@@ -214,6 +224,9 @@ public class DepartmentService {
             MultipartFile attachment,
             String departmentEmail
     ) throws IOException {
+        // Daily per-user/global quota for complaint replies (stranger abuse guard).
+        quotaService.checkDailyQuota("complaint-reply", departmentEmail, complaintReplyDailyPerUser, complaintReplyDailyGlobal);
+
         Department department = departmentRepository.findByEmailIgnoreCase(departmentEmail)
                 .orElseThrow(() -> new DepartmentNotFoundException("Department not found"));
 

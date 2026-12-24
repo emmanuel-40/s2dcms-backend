@@ -16,6 +16,7 @@ import com.myproject.S2dcms.repository.MessageRepo;
 import com.myproject.S2dcms.repository.RefreshTokenRepository;
 import com.myproject.S2dcms.repository.StudentRepo;
 import com.myproject.S2dcms.securityConfig.JwtUtil;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
@@ -55,7 +56,15 @@ public class StudentService {
 
     private final EmailProducerService emailProducerService;
 
-    public StudentService(StudentRepo studentRepository, DepartmentRepo departmentRepository, MessageRepo complaintRepository, RefreshTokenRepository refreshTokenRepository, UserActionService userActionService, PasswordEncoder passwordEncoder, JwtUtil jwtUtil, RefreshTokenService tokenService, FileStorageService fileStorageService, EmailProducerService emailProducerService) {
+    private final QuotaService quotaService;
+
+    @Value("${complaint.daily-per-user:10}")
+    private int complaintDailyPerUser;
+
+    @Value("${complaint.daily-global:100}")
+    private int complaintDailyGlobal;
+
+    public StudentService(StudentRepo studentRepository, DepartmentRepo departmentRepository, MessageRepo complaintRepository, RefreshTokenRepository refreshTokenRepository, UserActionService userActionService, PasswordEncoder passwordEncoder, JwtUtil jwtUtil, RefreshTokenService tokenService, FileStorageService fileStorageService, EmailProducerService emailProducerService, QuotaService quotaService) {
         this.studentRepository = studentRepository;
         this.departmentRepository = departmentRepository;
         this.complaintRepository = complaintRepository;
@@ -66,6 +75,7 @@ public class StudentService {
         this.tokenService = tokenService;
         this.fileStorageService = fileStorageService;
         this.emailProducerService = emailProducerService;
+        this.quotaService = quotaService;
     }
 
     /*
@@ -184,9 +194,11 @@ public class StudentService {
             MultipartFile attachment
     ) {
 
+        // Daily per-user/global quota for complaint submissions (stranger abuse guard).
+        quotaService.checkDailyQuota("complaint", studentEmail, complaintDailyPerUser, complaintDailyGlobal);
+
         Student student = studentRepository.findByEmailIgnoreCase(studentEmail)
                 .orElseThrow(() -> new StudentNotFoundException("Student not found"));
-
 
         Message complaint = new Message();
         complaint.setTitle(dto.getTitle());
@@ -207,18 +219,9 @@ public class StudentService {
 
         complaintRepository.save(complaint);
 
-        Department department = student.getDepartment();
-
-        // Notify the department that a new complaint arrived (with their upload, if any)
-        EmailMessage complaintEmail = new EmailMessage(
-                department.getEmail(),
-                "New student complaint",
-                "COMPLAINT",
-                complaint.getId().toString(),
-                student.getName() + " (" + student.getRegNo() + ")",
-                complaint.getTitle()
-        );
-        emailProducerService.sendEmailMessage(complaintEmail);
+        // NOTE: there is intentionally no email on complaint submission. The old
+        // "COMPLAINT" email type had no template/handler in the email consumer,
+        // so the queued message could never be delivered.
 
         return new MessageResponse(complaint);
     }

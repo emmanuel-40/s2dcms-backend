@@ -189,6 +189,20 @@ flowchart TB
 - **Lazy Loading**: Optimized entity loading to reduce database queries
 - **DTO-based Responses**: Clean separation between internal models and API contracts
 
+## Rate limits and daily quotas
+
+All counters live in Redis (shared by every instance) and reset at UTC midnight. Redis outages fail open: the API keeps working while PostgreSQL row locks and unique indexes remain the safety boundary. Exceeded limits return HTTP `429` with a friendly `message`/`error` body and a `Retry-After` hint.
+
+- **General per-IP throttle**: 30 requests / 60 seconds for every `/api` request (CORS preflight `OPTIONS` is never counted). This stops a stranger from rapidly pressing buttons on any endpoint.
+- **Brevo emails**: 3 per recipient / day, 15 globally / day. The cap is enforced at the real Brevo send point in `MailService`; when exceeded the email is marked `FAILED` and no Brevo call is made.
+- **Complaint submissions**: 10 per student / day, 100 globally / day (`StudentService.sendComplaint`).
+- **Complaint replies**: 20 per department / day, 100 globally / day (`DepartmentService.replyToComplaint`).
+- **AI write-complaint**: 4 per student / day, 40 globally / day (`AIController.writeComplaint`). Suggest/summarize reply are department-only and not capped by a daily quota; they still count against the general per-IP throttle.
+
+Overrides (Render env vars): `ABUSE_IP_LIMIT`, `ABUSE_IP_WINDOW_SECONDS`, `BREVO_EMAIL_DAILY_PER_USER`, `BREVO_EMAIL_DAILY_GLOBAL`, `COMPLAINT_DAILY_PER_USER`, `COMPLAINT_DAILY_GLOBAL`, `COMPLAINT_REPLY_DAILY_PER_USER`, `COMPLAINT_REPLY_DAILY_GLOBAL`, `AI_WRITE_COMPLAINT_DAILY_PER_USER`, `AI_WRITE_COMPLAINT_DAILY_GLOBAL`.
+
+Note: complaint submission intentionally sends no email. The old `"COMPLAINT"` email type had no template/handler in the email consumer, so the queued message could never be delivered; only the department reply sends a Brevo email.
+
 ## Database & Migration
 - PostgreSQL
 - Flyway Migration

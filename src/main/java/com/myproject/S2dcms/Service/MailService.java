@@ -24,9 +24,18 @@ public class MailService {
     @Value("${frontend.base.url}")
     private String frontendBaseUrl;
 
-    public MailService(TransactionalEmailsApi emailApi) {
+    public MailService(TransactionalEmailsApi emailApi, QuotaService quotaService) {
         this.emailApi = emailApi;
+        this.quotaService = quotaService;
     }
+
+    private final QuotaService quotaService;
+
+    @Value("${brevo.email.daily-per-user:3}")
+    private int brevoEmailDailyPerUser;
+
+    @Value("${brevo.email.daily-global:15}")
+    private int brevoEmailDailyGlobal;
 
     // =========================
     // EMAIL VERIFICATION
@@ -338,6 +347,10 @@ public class MailService {
     @Retry(name = "brevo")
     private void sendEmail(String toEmail, String subject, String htmlContent) throws ApiException {
 
+        // Hard cap at the real Brevo send point: 3 emails per recipient / day,
+        // 15 globally. When exceeded the email is marked FAILED (no Brevo call).
+        quotaService.checkDailyQuota("brevo-email", toEmail, brevoEmailDailyPerUser, brevoEmailDailyGlobal);
+
         SendSmtpEmailSender sender = new SendSmtpEmailSender()
                 .email(senderEmail)
                 .name(senderName);
@@ -357,6 +370,9 @@ public class MailService {
     @CircuitBreaker(name = "brevo")
     @Retry(name = "brevo")
     private void sendEmailWithReplyTo(String toEmail, String subject, String htmlContent, String replyToEmail) throws ApiException {
+
+        // Same Brevo daily cap as the plain sender (recipient = toEmail).
+        quotaService.checkDailyQuota("brevo-email", toEmail, brevoEmailDailyPerUser, brevoEmailDailyGlobal);
 
         SendSmtpEmailSender sender = new SendSmtpEmailSender()
                 .email(senderEmail)

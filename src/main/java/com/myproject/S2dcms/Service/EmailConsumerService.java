@@ -1,6 +1,7 @@
 package com.myproject.S2dcms.Service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.myproject.S2dcms.Exception.QuotaExceededException;
 import com.myproject.S2dcms.dto.email.EmailMessage;
 import com.myproject.S2dcms.securityConfig.RabbitMQConfig;
 import org.slf4j.Logger;
@@ -264,6 +265,11 @@ public class EmailConsumerService {
                         markAsFailed(dedupKey, ownershipToken);
                         throw new IllegalArgumentException("Unknown email type: " + emailMessage.getType());
                 }
+            } catch (QuotaExceededException e) {
+                // Daily Brevo quota exhausted: the email is terminal, do not retry.
+                log.warn("Brevo daily quota exceeded for {}: {}", emailMessage.getTo(), e.getMessage());
+                markAsFailed(dedupKey, ownershipToken);
+                throw new RuntimeException("Email daily quota exceeded");
             } catch (ApiException e) {
                 lastError = e;
                 int code = e.getCode();
