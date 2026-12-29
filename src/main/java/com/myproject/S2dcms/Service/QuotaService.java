@@ -61,7 +61,10 @@ public class QuotaService {
 
     private boolean tryConsume(String key, int limit, int ttlSeconds) {
         Long ok = redisTemplate.execute(CONSUME_SCRIPT, java.util.List.of(key), String.valueOf(limit), String.valueOf(ttlSeconds));
-        return ok != null && ok == 1L;
+        if (ok == null) {
+            throw new IllegalStateException("Redis quota script returned null");
+        }
+        return ok == 1L;
     }
 
     /** Broad per-IP throttle: at most {@code ipLimit} requests per window. */

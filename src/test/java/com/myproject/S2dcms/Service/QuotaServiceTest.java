@@ -14,12 +14,14 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 /**
  * Unit tests for the Redis-backed abuse throttle and daily quota checks.
- * Redis is mocked; the fail-open behaviour is covered separately.
+ * Redis is mocked; Redis-unavailable fallback behaviour is covered separately.
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -43,10 +45,9 @@ class QuotaServiceTest {
 
     @Test
     void ipThrottleAllowsUpToLimitThenThrows() {
-        // First call: key missing (increment returns null), then counts 1, 2, 3.
-        when(valueOperations.increment(anyString())).thenReturn(null, 1L, 2L, 3L);
+        // Lua consume script returns 1 (allowed) then 0 (denied).
+        when(redisTemplate.execute(any(), anyList(), any(), any())).thenReturn(1L, 1L, 0L);
 
-        quotaService.enforceIpThrottle("1.2.3.4");
         quotaService.enforceIpThrottle("1.2.3.4");
         quotaService.enforceIpThrottle("1.2.3.4");
         assertThrows(QuotaExceededException.class, () -> quotaService.enforceIpThrottle("1.2.3.4"));
@@ -54,25 +55,27 @@ class QuotaServiceTest {
 
     @Test
     void dailyQuotaThrowsWhenLimitsAreExceeded() {
-        // First check: global count 1, user count 1 (both within limit 1).
-        when(valueOperations.increment(anyString())).thenReturn(1L, 1L);
+        // First check: user bucket allowed, global bucket allowed.
+        when(redisTemplate.execute(any(), anyList(), any(), any())).thenReturn(1L, 1L);
         quotaService.checkDailyQuota("complaint", "a@test.com", 1, 1);
 
-        // Second check: counts 2, 2 -> over the limit of 1.
-        when(valueOperations.increment(anyString())).thenReturn(2L, 2L);
+        // Second check: user bucket denied.
+        when(redisTemplate.execute(any(), anyList(), any(), any())).thenReturn(0L);
         assertThrows(QuotaExceededException.class, () -> quotaService.checkDailyQuota("complaint", "a@test.com", 1, 1));
     }
 
     @Test
     void dailyQuotaAllowsWhenUnderLimit() {
-        when(valueOperations.increment(anyString())).thenReturn(1L, 1L);
+        when(redisTemplate.execute(any(), anyList(), any(), any())).thenReturn(1L, 1L);
         assertDoesNotThrow(() -> quotaService.checkDailyQuota("brevo-email", "a@test.com", 3, 15));
     }
 
     @Test
-    void dailyQuotaFailsOpenWhenRedisIsDown() {
-        when(valueOperations.increment(anyString())).thenThrow(new RuntimeException("Redis down"));
+    void dailyQuotaFallsBackWhenRedisIsDown() {
+        when(redisTemplate.execute(any(), anyList(), any(), any())).thenThrow(new RuntimeException("Redis down"));
+        // In-process fallback should still enforce per-instance limits (not fail open).
         assertDoesNotThrow(() -> quotaService.checkDailyQuota("complaint", "a@test.com", 1, 1));
+        assertThrows(QuotaExceededException.class, () -> quotaService.checkDailyQuota("complaint", "a@test.com", 1, 1));
         assertDoesNotThrow(() -> quotaService.enforceIpThrottle("1.2.3.4"));
     }
 }
