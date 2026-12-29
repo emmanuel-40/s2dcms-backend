@@ -14,9 +14,10 @@ import java.util.concurrent.TimeUnit;
  * from rapidly pressing buttons on any endpoint) plus daily per-user and
  * global quota checks (stops a single account from burning shared budgets).
  *
- * All counters live in Redis (shared by every instance). Redis failures are
- * fail-closed so limits cannot be bypassed during an outage. PostgreSQL row
- * locks and unique indexes remain the authoritative safety boundary.
+ * All counters live in Redis (shared by every instance). Redis failures fall
+ * back to in-process counters (per running instance) so limits are still
+ * enforced without failing open. PostgreSQL row locks and unique indexes
+ * remain the authoritative safety boundary.
  */
 @Service
 public class QuotaService {
@@ -34,6 +35,7 @@ public class QuotaService {
                     Long.class);
 
     private final StringRedisTemplate redisTemplate;
+    private final java.util.concurrent.ConcurrentHashMap<String, long[]> localCounters = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Value("${abuse.ip.limit:30}")
     private int ipLimit;
@@ -43,6 +45,18 @@ public class QuotaService {
 
     public QuotaService(StringRedisTemplate redisTemplate) {
         this.redisTemplate = redisTemplate;
+    }
+
+    private synchronized boolean localConsume(String key, int limit, int ttlSeconds) {
+        long now = java.time.Instant.now().getEpochSecond();
+        long[] entry = localCounters.get(key); // [count, expiresAtEpochSec]
+        if (entry == null || entry[1] <= now) {
+            localCounters.put(key, new long[]{1L, now + Math.max(1, ttlSeconds)});
+            return limit > 0;
+        }
+        if (entry[0] >= limit) return false;
+        entry[0] = entry[0] + 1L;
+        return true;
     }
 
     private boolean tryConsume(String key, int limit, int ttlSeconds) {
@@ -62,9 +76,11 @@ public class QuotaService {
         } catch (QuotaExceededException e) {
             throw e;
         } catch (Exception e) {
-            // Redis unavailable: fail closed so limits cannot be bypassed.
-            System.out.println("QuotaService: rate limit counter unavailable, failing closed: " + e.getMessage());
-            throw new QuotaExceededException("Service is busy right now. Please try again in a moment.", ipWindowSeconds);
+            // Redis unavailable: in-process fallback (per instance).
+            System.out.println("QuotaService: rate limit counter unavailable, using in-process fallback: " + e.getMessage());
+            if (!localConsume("abuse:ip:" + ip, ipLimit, ipWindowSeconds)) {
+                throw new QuotaExceededException("Too many requests in a short time. Please slow down and try again in a few seconds.", ipWindowSeconds);
+            }
         }
     }
 
@@ -99,9 +115,18 @@ public class QuotaService {
         } catch (QuotaExceededException e) {
             throw e;
         } catch (Exception e) {
-            // Redis unavailable: fail closed so limits cannot be bypassed.
-            System.out.println("QuotaService: daily quota counter unavailable, failing closed: " + e.getMessage());
-            throw new QuotaExceededException("Service is busy right now. Please try again in a moment.", 60);
+            // Redis unavailable: in-process fallback (per instance).
+            System.out.println("QuotaService: daily quota counter unavailable, using in-process fallback: " + e.getMessage());
+            String day = LocalDate.now(ZoneOffset.UTC).toString();
+            String globalKey = "usage:global:" + scope + ":" + day;
+            String userKey = (owner == null) ? null : "usage:user:" + scope + ":" + owner + ":" + day;
+            int retryAfter = secondsUntilUtcMidnight();
+            if (userKey != null && userLimit > 0 && !localConsume(userKey, userLimit, 86400)) {
+                throw new QuotaExceededException("You have reached your daily limit of " + userLimit + " " + labelFor(scope) + ". Please try again in about " + hoursUntilUtcMidnight() + " hours.", retryAfter);
+            }
+            if (globalLimit > 0 && !localConsume(globalKey, globalLimit, 86400)) {
+                throw new QuotaExceededException("You have reached the daily global limit of " + globalLimit + " " + labelFor(scope) + ". Please try again in about " + hoursUntilUtcMidnight() + " hours.", retryAfter);
+            }
         }
     }
 
